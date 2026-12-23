@@ -20,9 +20,10 @@ const ensureSeed = async () => {
       password: await bcrypt.hash(password, 10), role: 'ADMIN', status: 'ACTIVE', mustChangePassword: true,
     });
     console.log(`Boshliq yaratildi: ${phone}${process.env.ADMIN_PASSWORD ? '' : `, bir martalik parol: ${password}`}`);
+    // Boshlang'ich ro'yxatlar faqat birinchi o'rnatishda; keyin o'chirilsa qaytib paydo bo'lmaydi
+    if (!(await Metal.count())) await Metal.bulkCreate(METALS.map(([name, category]) => ({ name, category, createdBy: admin.id })));
+    if (!(await ExpenseCategory.count())) await ExpenseCategory.bulkCreate(CATEGORIES.map((name) => ({ name })));
   }
-  if (!(await Metal.count())) await Metal.bulkCreate(METALS.map(([name, category]) => ({ name, category, createdBy: admin.id })));
-  if (!(await ExpenseCategory.count())) await ExpenseCategory.bulkCreate(CATEGORIES.map((name) => ({ name })));
 };
 
 if (require.main === module) {
