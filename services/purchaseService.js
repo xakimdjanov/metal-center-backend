@@ -46,7 +46,7 @@ const list = async (req, q) => {
   const result = await Purchase.findAndCountAll({
     where: buildWhere(req, q),
     include: [{ model: Metal, attributes: ['id', 'name', 'category'] }, creatorInclude],
-    order: [['purchaseDate', 'DESC'], ['id', 'DESC']],
+    order: q.order === 'fifo' ? [['purchaseDate', 'ASC'], ['id', 'ASC']] : [['purchaseDate', 'DESC'], ['id', 'DESC']],
     limit: p.limit, offset: p.offset,
   });
   result.rows = result.rows.map(withComputed);
@@ -96,8 +96,8 @@ const cancel = (req, id, reason) => sequelize.transaction(async (t) => {
   const purchase = await Purchase.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
   if (!purchase) throw new AppError('Kirim topilmadi', 404);
   if (purchase.status === 'CANCELLED') throw new AppError('Kirim allaqachon bekor qilingan');
-  const activeSales = await Sale.count({ where: { purchaseId: id, status: 'ACTIVE' }, transaction: t });
-  if (activeSales > 0) throw new AppError(`Bu partiyadan ${activeSales} ta faol sotuv mavjud. Avval ularni bekor qiling`);
+  const activeSales = await Sale.count({ where: { status: 'ACTIVE', [Op.or]: [{ purchaseId: id }, { allocations: { [Op.contains]: [{ purchaseId: purchase.id }] } }] }, transaction: t });
+  if (activeSales > 0) throw new AppError(`Bu kirimdan ${activeSales} ta faol sotuv mavjud. Avval ularni bekor qiling`);
   const old = purchase.toJSON();
   await purchase.update({ status: 'CANCELLED', remainingQuantity: 0 }, { transaction: t });
   await OperationCancellation.create({ operationType: 'PURCHASE', operationId: id, reason, cancelledBy: req.user.id }, { transaction: t });

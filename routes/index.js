@@ -80,7 +80,7 @@ router.post('/purchases/:id/cancel', auth, authorize(ADMIN), validate([idParam, 
 // Sales
 router.get('/sales', auth, authorize(...ALL), validate(dateQuery), saleC.list);
 router.post('/sales', auth, authorize(...OPERATORS), validate([
-  body('purchaseId').isInt({ min: 1 }).withMessage('Partiyani tanlang'),
+  body('metalId').isInt({ min: 1 }).withMessage('Metall turini tanlang'),
   positive('quantity', 'Miqdor'), positive('salePrice', 'Narx'), optDate('saleDate'),
   body('confirmLoss').optional().isBoolean(),
 ]), saleC.create);

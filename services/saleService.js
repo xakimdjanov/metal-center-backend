@@ -16,7 +16,6 @@ const buildWhere = (req, q) => {
     where[Op.or] = [
       { customer: { [Op.iLike]: `%${q.search}%` } },
       { '$Metal.name$': { [Op.iLike]: `%${q.search}%` } },
-      { '$Purchase.batchNumber$': { [Op.iLike]: `%${q.search}%` } },
     ];
   }
   return where;
@@ -24,12 +23,12 @@ const buildWhere = (req, q) => {
 
 const includes = [
   { model: Metal, attributes: ['id', 'name'] },
-  { model: Purchase, attributes: ['id', 'batchNumber'] },
   creatorInclude,
 ];
 
 const sanitize = (rows, role) => rows.map((s) => {
   const o = s.toJSON ? s.toJSON() : s;
+  delete o.allocations;
   if (role === 'WORKER') { delete o.profit; delete o.costAmount; }
   return o;
 });
@@ -45,30 +44,50 @@ const list = async (req, q) => {
 
 const all = async (req, q) => sanitize(await Sale.findAll({ where: buildWhere(req, q), include: includes, order: [['saleDate', 'ASC'], ['id', 'ASC']] }), req.user.role);
 
+// Kirimlar doim bir xil tartibda qulflanadi (eng eskisi birinchi)
+const FIFO = [['purchaseDate', 'ASC'], ['id', 'ASC']];
+
 const create = (req, data) => sequelize.transaction(async (t) => {
-  // Partiyani qulflash: parallel sotuvlarda qoldiq manfiy bo'lmaydi
-  const purchase = await Purchase.findByPk(data.purchaseId, { transaction: t, lock: t.LOCK.UPDATE });
-  if (!purchase || purchase.status !== 'ACTIVE') throw new AppError('Partiya topilmadi yoki bekor qilingan');
-  const metal = await Metal.findByPk(purchase.metalId, { transaction: t });
+  const metal = await Metal.findByPk(data.metalId, { transaction: t });
+  if (!metal) throw new AppError('Metall turi topilmadi');
 
   const quantity = D(kg(data.quantity));
   const salePrice = D(money(data.salePrice));
   if (quantity.lte(0)) throw new AppError('Miqdor 0 dan katta bo\'lishi kerak');
   if (salePrice.lte(0)) throw new AppError('Narx 0 dan katta bo\'lishi kerak');
-  if (quantity.gt(purchase.remainingQuantity)) {
-    throw new AppError(`Omborda yetarli metall yo'q. Mavjud: ${D(purchase.remainingQuantity).toString()} kg`);
+
+  // Qulflash: parallel sotuvlarda qoldiq manfiy bo'lmaydi
+  const purchases = await Purchase.findAll({
+    where: { metalId: metal.id, status: 'ACTIVE', remainingQuantity: { [Op.gt]: 0 } },
+    order: FIFO, transaction: t, lock: t.LOCK.UPDATE,
+  });
+  const stock = purchases.reduce((s, p) => s.plus(p.remainingQuantity), D(0));
+  if (quantity.gt(stock)) throw new AppError(`Omborda yetarli metall yo'q. Mavjud: ${stock.toString()} kg`);
+
+  // Umumiy qoldiqdan sotiladi: eng eski kirimdan boshlab yechiladi
+  let need = quantity;
+  let cost = D(0);
+  const taken = [];
+  for (const purchase of purchases) {
+    if (need.lte(0)) break;
+    const part = need.lt(purchase.remainingQuantity) ? need : D(purchase.remainingQuantity);
+    taken.push({ purchase, part });
+    cost = cost.plus(part.times(purchase.purchasePrice));
+    need = need.minus(part);
   }
 
-  const totalAmount = quantity.times(salePrice);
-  const costAmount = quantity.times(purchase.purchasePrice);
+  const totalAmount = D(money(quantity.times(salePrice)));
+  const costAmount = D(money(cost));
   const profit = totalAmount.minus(costAmount);
   if (profit.lt(0) && !data.confirmLoss) throw new AppError('Sotuv zarar bilan amalga oshmoqda. Tasdiqlash talab qilinadi', 409);
 
-  await purchase.update({ remainingQuantity: kg(D(purchase.remainingQuantity).minus(quantity)) }, { transaction: t });
+  for (const { purchase, part } of taken) {
+    await purchase.update({ remainingQuantity: kg(D(purchase.remainingQuantity).minus(part)) }, { transaction: t });
+  }
 
   const sale = await Sale.create({
-    purchaseId: purchase.id, metalId: purchase.metalId,
-    quantity: kg(quantity), purchasePrice: purchase.purchasePrice, salePrice: money(salePrice),
+    metalId: metal.id, allocations: taken.map(({ purchase, part }) => ({ purchaseId: purchase.id, quantity: kg(part) })),
+    quantity: kg(quantity), purchasePrice: money(cost.div(quantity)), salePrice: money(salePrice),
     totalAmount: money(totalAmount), costAmount: money(costAmount), profit: money(profit),
     customer: data.customer || null, note: data.note || null,
     saleDate: data.saleDate || today(), createdBy: req.user.id,
@@ -76,7 +95,7 @@ const create = (req, data) => sequelize.transaction(async (t) => {
 
   await audit.log(req, {
     action: 'SALE_CREATE', module: 'SALES', entityId: sale.id, newData: sale.toJSON(), amount: sale.totalAmount,
-    description: `${quantity.toString()} kg ${metal.name} sotildi (${purchase.batchNumber})`,
+    description: `${quantity.toString()} kg ${metal.name} sotildi`,
   }, t);
   return sanitize([sale], req.user.role)[0];
 });
@@ -85,10 +104,15 @@ const cancel = (req, id, reason) => sequelize.transaction(async (t) => {
   const sale = await Sale.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
   if (!sale) throw new AppError('Sotuv topilmadi', 404);
   if (sale.status === 'CANCELLED') throw new AppError('Sotuv allaqachon bekor qilingan');
-  const purchase = await Purchase.findByPk(sale.purchaseId, { transaction: t, lock: t.LOCK.UPDATE });
-  if (purchase.status === 'CANCELLED') throw new AppError('Bog\'liq kirim bekor qilingan');
   const old = sale.toJSON();
-  await purchase.update({ remainingQuantity: kg(D(purchase.remainingQuantity).plus(sale.quantity)) }, { transaction: t });
+  // Metall aynan olingan kirimlariga qaytadi
+  const parts = sale.allocations || [{ purchaseId: sale.purchaseId, quantity: sale.quantity }];
+  const purchases = await Purchase.findAll({ where: { id: parts.map((a) => a.purchaseId) }, order: FIFO, transaction: t, lock: t.LOCK.UPDATE });
+  if (purchases.length !== parts.length || purchases.some((p) => p.status === 'CANCELLED')) throw new AppError('Bog\'liq kirim bekor qilingan');
+  for (const purchase of purchases) {
+    const part = parts.find((a) => a.purchaseId === purchase.id);
+    await purchase.update({ remainingQuantity: kg(D(purchase.remainingQuantity).plus(part.quantity)) }, { transaction: t });
+  }
   await sale.update({ status: 'CANCELLED' }, { transaction: t });
   await OperationCancellation.create({ operationType: 'SALE', operationId: id, reason, cancelledBy: req.user.id }, { transaction: t });
   await audit.log(req, {

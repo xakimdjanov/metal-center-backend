@@ -10,8 +10,8 @@ Metall savdosi uchun hisob-kitob tizimi: ombor, kirim, sotuv, xarajat, hisobotla
 
 ## Imkoniyatlar
 
-- **Kirim:** metall partiyalar bo'yicha qabul qilinadi (P-00001, P-00002 ...), har partiyaning qoldig'i alohida yuradi.
-- **Sotuv:** aniq partiyadan sotiladi. Qoldiqdan ortiq sotib bo'lmaydi, zararli sotuv alohida tasdiq so'raydi.
+- **Kirim:** metall partiyalar bo'yicha qabul qilinadi (P-00001, P-00002 ...), har partiyaning narxi va qoldig'i alohida yuradi.
+- **Sotuv:** metallning umumiy qoldig'idan sotiladi, partiya tanlanmaydi. Tannarx eng eski kirimdan boshlab (FIFO) hisoblanadi. Qoldiqdan ortiq sotib bo'lmaydi, zararli sotuv alohida tasdiq so'raydi.
 - **Xarajat:** kategoriyalar bo'yicha yoziladi.
 - **Bekor qilish:** yozuvlar o'chirilmaydi, sababi bilan bekor qilinadi. Sotuv bekor bo'lsa, metall omborga qaytadi.
 - **Hisobot:** davr, metall va foydalanuvchi bo'yicha, PDF va Excel. Telegram ichida fayl bot orqali yuboriladi.

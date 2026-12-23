@@ -204,12 +204,12 @@ const excel = async (req, q, res) => {
 
   addSheet(wb, 'Sales', [
     { header: 'ID', key: 'id', width: 8 }, { header: 'Sana', key: 'd', width: 12, fmt: 'dd.mm.yyyy' },
-    { header: 'Metall', key: 'm', width: 18 }, { header: 'Partiya', key: 'b', width: 12 },
+    { header: 'Metall', key: 'm', width: 18 },
     { header: 'Miqdor', key: 'q', width: 16, fmt: KG_FMT, total: true }, { header: 'Kirim narxi', key: 'pp', width: 16, fmt: MONEY_FMT },
     { header: 'Sotuv narxi', key: 'sp', width: 16, fmt: MONEY_FMT }, { header: 'Jami', key: 't', width: 20, fmt: MONEY_FMT, total: true },
     { header: 'Tannarx', key: 'c', width: 20, fmt: MONEY_FMT, total: true }, { header: 'Foyda', key: 'pr', width: 18, fmt: MONEY_FMT, total: true },
     { header: 'Mijoz', key: 'cu', width: 18 }, { header: 'Sotuvchi', key: 'u', width: 20 }, { header: 'Holat', key: 'st', width: 14 },
-  ], data.sales.map((x) => ({ id: x.id, d: toDate(x.saleDate), m: x.Metal?.name, b: x.Purchase?.batchNumber, q: num(x.quantity), pp: num(x.purchasePrice), sp: num(x.salePrice), t: num(x.totalAmount), c: num(x.costAmount), pr: num(x.profit), cu: x.customer, u: userName(x.creator), st: STATUS_UZ[x.status] })), true);
+  ], data.sales.map((x) => ({ id: x.id, d: toDate(x.saleDate), m: x.Metal?.name, q: num(x.quantity), pp: num(x.purchasePrice), sp: num(x.salePrice), t: num(x.totalAmount), c: num(x.costAmount), pr: num(x.profit), cu: x.customer, u: userName(x.creator), st: STATUS_UZ[x.status] })), true);
 
   addSheet(wb, 'Expenses', [
     { header: 'ID', key: 'id', width: 8 }, { header: 'Sana', key: 'd', width: 12, fmt: 'dd.mm.yyyy' },
