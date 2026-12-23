@@ -113,6 +113,8 @@ const cancel = (req, id, reason) => sequelize.transaction(async (t) => {
     const part = parts.find((a) => a.purchaseId === purchase.id);
     await purchase.update({ remainingQuantity: kg(D(purchase.remainingQuantity).plus(part.quantity)) }, { transaction: t });
   }
+  // Metall turi o'chirilgan bo'lsa, qoldig'i qaytgani uchun ro'yxatga ham qaytadi
+  await Metal.update({ deletedAt: null }, { where: { id: sale.metalId, deletedAt: { [Op.ne]: null } }, transaction: t });
   await sale.update({ status: 'CANCELLED' }, { transaction: t });
   await OperationCancellation.create({ operationType: 'SALE', operationId: id, reason, cancelledBy: req.user.id }, { transaction: t });
   await audit.log(req, {

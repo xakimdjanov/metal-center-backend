@@ -26,6 +26,7 @@ const Metal = sequelize.define('Metal', {
   salePrice: { type: MONEY },
   status: STATUS(['ACTIVE', 'INACTIVE'], 'ACTIVE'),
   createdBy: { type: DataTypes.INTEGER },
+  deletedAt: { type: DataTypes.DATE }, // o'chirilgan: eski kirim va sotuvlar uchun yozuv qoladi
 });
 
 const Purchase = sequelize.define('Purchase', {
@@ -126,6 +127,7 @@ OperationCancellation.belongsTo(User, { foreignKey: 'cancelledBy', as: 'cancelle
 // sync() mavjud jadvalga ustun qo'shmaydi: yangi ustunlar shu yerda qo'shiladi
 sequelize.addHook('afterBulkSync', async () => {
   await sequelize.query('ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "mustChangePassword" BOOLEAN NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMPTZ');
+  await sequelize.query('ALTER TABLE "Metals" ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMPTZ');
   await sequelize.query('ALTER TABLE "Sales" ADD COLUMN IF NOT EXISTS "allocations" JSONB, ALTER COLUMN "purchaseId" DROP NOT NULL');
 });
 

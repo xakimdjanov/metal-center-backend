@@ -68,6 +68,7 @@ router.patch('/metals/:id', auth, authorize(ADMIN), validate([
   idParam, metalName(body('name').optional()), metalCategory, metalPrice,
   body('status').optional().isIn(['ACTIVE', 'INACTIVE']).withMessage('Holat noto\'g\'ri'),
 ]), metalC.update);
+router.delete('/metals/:id', auth, authorize(ADMIN), validate([idParam]), metalC.remove);
 
 // Purchases (kirim). Ombor ko'rinishi uchun barcha rollar o'qiy oladi
 router.get('/purchases', auth, authorize(...ALL), validate(dateQuery), purchaseC.list);

@@ -87,7 +87,7 @@ Barcha manzillar `/api` bilan boshlanadi. Kirishdan tashqari hammasiga `Authoriz
 | `/auth/me` | GET | kirganlarga |
 | `/auth/password`, `/auth/logout` | POST | kirganlarga |
 | `/users`, `/users/:id` | GET, POST, PATCH, DELETE | boshliq |
-| `/metals`, `/metals/:id` | GET; POST, PATCH | hamma; boshliq |
+| `/metals`, `/metals/:id` | GET; POST, PATCH, DELETE | hamma; boshliq |
 | `/purchases`, `/sales`, `/expenses` | GET; POST | hamma; boshliq va ishchi |
 | `/purchases/:id/cancel`, `/sales/:id/cancel`, `/expenses/:id/cancel` | POST | boshliq |
 | `/expense-categories`, `/expense-categories/:id` | GET; POST, PATCH | hamma; boshliq |

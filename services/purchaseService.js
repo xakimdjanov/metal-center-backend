@@ -68,8 +68,9 @@ const nextBatchNumber = async (t) => {
 };
 
 const create = (req, data) => sequelize.transaction(async (t) => {
-  const metal = await Metal.findByPk(data.metalId, { transaction: t });
-  if (!metal || metal.status !== 'ACTIVE') throw new AppError('Metall turi topilmadi yoki faol emas');
+  // SHARE: kirim yozilayotganda metall o'chirilib ketmaydi
+  const metal = await Metal.findByPk(data.metalId, { transaction: t, lock: t.LOCK.SHARE });
+  if (!metal || metal.deletedAt || metal.status !== 'ACTIVE') throw new AppError('Metall turi topilmadi yoki faol emas');
   const quantity = kg(data.quantity);
   const purchasePrice = money(data.purchasePrice);
   if (D(quantity).lte(0) || D(purchasePrice).lte(0)) throw new AppError('Og\'irlik va narx 0 dan katta bo\'lishi kerak');
