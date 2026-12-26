@@ -13,6 +13,9 @@ const User = sequelize.define('User', {
   role: STATUS(['ADMIN', 'WORKER', 'ACCOUNTANT'], 'WORKER'),
   status: STATUS(['ACTIVE', 'BLOCKED'], 'ACTIVE'),
   mustChangePassword: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }, // bir martalik parol berilgan
+  // Tizimga kirmaydigan oddiy ishchi: faqat oylik uchun, foydalanuvchilar ro'yxatida chiqmaydi
+  noLogin: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  contactPhone: { type: DataTypes.STRING(30) }, // oddiy ishchining raqami (login emas)
   salary: { type: MONEY }, // belgilangan oylik (ixtiyoriy)
   salaryHistory: { type: DataTypes.JSONB }, // [{ from: 'YYYY-MM', amount }], eskisi birinchi
   deletedAt: { type: DataTypes.DATE }, // o'chirilgan: yozuv tarix va hisobotlar uchun qoladi
@@ -130,7 +133,7 @@ OperationCancellation.belongsTo(User, { foreignKey: 'cancelledBy', as: 'cancelle
 
 // sync() mavjud jadvalga ustun qo'shmaydi: yangi ustunlar shu yerda qo'shiladi
 sequelize.addHook('afterBulkSync', async () => {
-  await sequelize.query('ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "mustChangePassword" BOOLEAN NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS "salary" DECIMAL(18,2), ADD COLUMN IF NOT EXISTS "salaryHistory" JSONB');
+  await sequelize.query('ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "mustChangePassword" BOOLEAN NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS "salary" DECIMAL(18,2), ADD COLUMN IF NOT EXISTS "salaryHistory" JSONB, ADD COLUMN IF NOT EXISTS "noLogin" BOOLEAN NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS "contactPhone" VARCHAR(30)');
   await sequelize.query('ALTER TABLE "Metals" ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMPTZ');
   await sequelize.query('ALTER TABLE "Sales" ADD COLUMN IF NOT EXISTS "allocations" JSONB, ALTER COLUMN "purchaseId" DROP NOT NULL');
   await sequelize.query('ALTER TABLE "Expenses" ADD COLUMN IF NOT EXISTS "workerId" INTEGER, ADD COLUMN IF NOT EXISTS "salaryMonth" VARCHAR(7)');

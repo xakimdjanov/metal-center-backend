@@ -269,6 +269,7 @@ const logSalaryExport = (req, type, h) => audit.log(req, {
 const salaryPdf = async (req, id, res) => {
   const h = await salaryService.history(id);
   const doc = openPdf(res, `Ishchi_oyligi_${h.id}.pdf`, `Ishchi oyligi: ${h.name}`, [
+    `Lavozim: ${h.position}`,
     `Belgilangan oylik: ${h.salary === null ? 'belgilanmagan' : `${fmt(h.salary)} so'm`}`, `Jami olgan: ${fmt(h.total)} so'm`, ...createdLines(req),
   ]);
   const table = pdfTable(doc);
@@ -314,12 +315,12 @@ const allSalaryPdf = async (req, { month }, res) => {
   const doc = openPdf(res, 'Ishchilar_oyligi.pdf', 'Ishchilar oyligi', [`Davr: ${scopeOf(d)}`, `Jami berilgan: ${fmt(d.total)} so'm`, ...createdLines(req)]);
   const table = pdfTable(doc);
   if (!d.month) {
-    table('Jami', ['Ishchi', 'Necha marta', 'Jami olgan'], [0.45, 0.2, 0.35], d.people.map((p) => [p.name, p.count, fmt(p.total)]), ['Jami', '', fmt(d.total)]);
+    table('Jami', ['Ishchi', 'Lavozim', 'Necha marta', 'Jami olgan'], [0.32, 0.25, 0.15, 0.28], d.people.map((p) => [p.name, p.position, p.count, fmt(p.total)]), ['Jami', '', '', fmt(d.total)]);
   }
   const total = (f) => fmt(d.rows.reduce((a, r) => a + Number(r[f] || 0), 0));
-  table('Oylar bo\'yicha', ['Ishchi', 'Qaysi oy uchun', 'Belgilangan oylik', 'Olgan', 'Qolgan'], [0.28, 0.15, 0.2, 0.19, 0.18],
-    d.rows.map((r) => [r.name, monthLabel(r.month), r.salary === null ? '—' : fmt(r.salary), fmt(r.paid), r.remaining === null ? '—' : fmt(r.remaining)]),
-    ['Jami', '', total('salary'), total('paid'), total('remaining')]);
+  table('Oylar bo\'yicha', ['Ishchi', 'Lavozim', 'Qaysi oy uchun', 'Belgilangan oylik', 'Olgan', 'Qolgan'], [0.2, 0.16, 0.14, 0.18, 0.16, 0.16],
+    d.rows.map((r) => [r.name, r.position, monthLabel(r.month), r.salary === null ? '—' : fmt(r.salary), fmt(r.paid), r.remaining === null ? '—' : fmt(r.remaining)]),
+    ['Jami', '', '', total('salary'), total('paid'), total('remaining')]);
   table('Berilgan oyliklar', ['Ishchi', 'Berilgan sana', 'Qaysi oy', 'Summa', 'Izoh', 'Kiritgan', 'Holat'], [0.16, 0.13, 0.1, 0.15, 0.2, 0.13, 0.13],
     d.payments.map((p) => [p.name, fmtDate(p.expenseDate), monthLabel(p.salaryMonth), fmt(p.amount), p.description, userName(p.creator), STATUS_UZ[p.status]]),
     ['Jami', '', '', fmt(d.total), '', '', '']);
@@ -333,7 +334,7 @@ const allSalaryExcel = async (req, { month }, res) => {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Metal Center';
   addSheet(wb, 'Jami', [
-    { header: 'Ishchi', key: 'name', width: 24 }, { header: 'Necha marta', key: 'count', width: 14, total: true }, { header: 'Jami olgan', key: 'total', width: 20, fmt: MONEY_FMT, total: true },
+    { header: 'Ishchi', key: 'name', width: 24 }, { header: 'Lavozim', key: 'position', width: 20 }, { header: 'Necha marta', key: 'count', width: 14, total: true }, { header: 'Jami olgan', key: 'total', width: 20, fmt: MONEY_FMT, total: true },
   ], d.people.map((p) => ({ ...p, total: num(p.total) })), true);
   addSheet(wb, 'Oylar', [
     { header: 'Ishchi', key: 'n', width: 24 }, { header: 'Qaysi oy uchun', key: 'm', width: 16 }, { header: 'Belgilangan oylik', key: 's', width: 20, fmt: MONEY_FMT, total: true },

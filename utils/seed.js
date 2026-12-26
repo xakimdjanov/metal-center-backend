@@ -9,7 +9,7 @@ const METALS = [
 const CATEGORIES = ['Transport', 'Ishchilar maoshi', 'Ijara', 'Elektr energiyasi', 'Yuklash va tushirish', 'Ta\'mirlash', 'Soliq', 'Boshqa xarajatlar'];
 
 const ensureSeed = async () => {
-  let admin = await User.findOne({ where: { role: 'ADMIN', deletedAt: null } });
+  let admin = await User.findOne({ where: { role: 'ADMIN', noLogin: false, deletedAt: null } });
   if (!admin) {
     // Birinchi boshliq: ma'lumoti .env dan olinadi, parol bir martalik
     const phone = `+${String(process.env.ADMIN_PHONE || '').replace(/\D/g, '')}`;

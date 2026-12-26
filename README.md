@@ -13,7 +13,7 @@ Metall savdosi uchun hisob-kitob tizimi: ombor, kirim, sotuv, xarajat, hisobotla
 - **Kirim:** metall partiyalar bo'yicha qabul qilinadi (P-00001, P-00002 ...), har partiyaning narxi va qoldig'i alohida yuradi.
 - **Sotuv:** metallning umumiy qoldig'idan sotiladi, partiya tanlanmaydi. Tannarx eng eski kirimdan boshlab (FIFO) hisoblanadi. Qoldiqdan ortiq sotib bo'lmaydi, zararli sotuv alohida tasdiq so'raydi.
 - **Xarajat:** kategoriyalar bo'yicha yoziladi.
-- **Ishchilar oyligi:** ishchi yoki boshliq tanlanadi, bo'lib berish mumkin, belgilangan oylik ixtiyoriy. Xarajatlardan alohida ko'rsatiladi, sof foydadan ayriladi. Bitta ishchi yoki hammasining tarixi PDF va Excel ga chiqadi.
+- **Ishchilar oyligi:** ishchi yoki boshliq tanlanadi, tizimga kirmaydigan oddiy ishchi (ismi, lavozimi) shu yerdan qo'shiladi, bo'lib berish mumkin, belgilangan oylik ixtiyoriy. Xarajatlardan alohida ko'rsatiladi, sof foydadan ayriladi. Bitta ishchi yoki hammasining tarixi PDF va Excel ga chiqadi.
 - **Bekor qilish:** yozuvlar o'chirilmaydi, sababi bilan bekor qilinadi. Sotuv bekor bo'lsa, metall omborga qaytadi.
 - **Hisobot:** davr, metall va foydalanuvchi bo'yicha, PDF va Excel. Telegram ichida fayl bot orqali yuboriladi.
 - **Audit:** kim, qachon, nima qilgani yozib boriladi.
@@ -93,6 +93,7 @@ Barcha manzillar `/api` bilan boshlanadi. Kirishdan tashqari hammasiga `Authoriz
 | `/metals`, `/metals/:id` | GET; POST, PATCH, DELETE | hamma; boshliq |
 | `/purchases`, `/sales`, `/expenses` | GET; POST | hamma; boshliq va ishchi |
 | `/purchases/:id` | PATCH | boshliq |
+| `/employees`, `/employees/:id` | POST; PATCH, DELETE (boshliq) | boshliq va buxgalter |
 | `/salaries/pdf`, `/salaries/excel` | GET | boshliq va buxgalter |
 | `/salaries/workers/:id`, `/pdf`, `/excel` shu manzil ostida | GET | boshliq va buxgalter |
 | `/salaries`, `/salaries/workers` | POST; GET | boshliq va buxgalter |

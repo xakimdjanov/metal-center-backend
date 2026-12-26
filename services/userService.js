@@ -15,7 +15,7 @@ const normalizePhone = (p) => {
   if (!d) return '';
   return `+${d.length === 9 ? '998' : ''}${d}`;
 };
-const publicUser = (u) => { const o = u.toJSON(); delete o.password; delete o.lastName; delete o.deletedAt; delete o.salaryHistory; return o; };
+const publicUser = (u) => { const o = u.toJSON(); delete o.password; delete o.lastName; delete o.deletedAt; delete o.salaryHistory; delete o.noLogin; delete o.contactPhone; return o; };
 const issue = (user) => ({
   token: jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '12h' }),
   user: publicUser(user),
@@ -83,7 +83,7 @@ const lastLogins = async (ids) => {
 
 const list = async (q) => {
   const p = paginate(q);
-  const where = { deletedAt: null };
+  const where = { deletedAt: null, noLogin: false };
   if (q.role) where.role = q.role;
   if (q.status) where.status = q.status;
   if (q.search) where[Op.or] = ['firstName', 'phone'].map((f) => ({ [f]: { [Op.iLike]: `%${q.search}%` } }));
@@ -94,7 +94,7 @@ const list = async (q) => {
 };
 
 const detail = async (id) => {
-  const user = await User.findOne({ where: { id, deletedAt: null } });
+  const user = await User.findOne({ where: { id, deletedAt: null, noLogin: false } });
   if (!user) throw new AppError('Foydalanuvchi topilmadi', 404);
   const totals = async (Model, sums, extra = {}) => {
     const r = await Model.findOne({
@@ -132,7 +132,7 @@ const create = (req, data) => sequelize.transaction(async (t) => {
 });
 
 const update = (req, id, data) => sequelize.transaction(async (t) => {
-  const user = await User.findOne({ where: { id, deletedAt: null }, transaction: t, lock: t.LOCK.UPDATE });
+  const user = await User.findOne({ where: { id, deletedAt: null, noLogin: false }, transaction: t, lock: t.LOCK.UPDATE });
   if (!user) throw new AppError('Foydalanuvchi topilmadi', 404);
   if (user.id === req.user.id && (data.status === 'BLOCKED' || (data.role && data.role !== 'ADMIN'))) {
     throw new AppError('O\'zingizni bloklay yoki rolingizni o\'zgartira olmaysiz');
@@ -166,7 +166,7 @@ const update = (req, id, data) => sequelize.transaction(async (t) => {
 // Yozuv bazada qoladi (hisobotlarda kim qilgani ko'rinsin), lekin raqami bo'shaydi va kirish yopiladi
 const remove = (req, id) => sequelize.transaction(async (t) => {
   if (Number(id) === req.user.id) throw new AppError('O\'zingizni o\'chira olmaysiz');
-  const user = await User.findOne({ where: { id, deletedAt: null }, transaction: t, lock: t.LOCK.UPDATE });
+  const user = await User.findOne({ where: { id, deletedAt: null, noLogin: false }, transaction: t, lock: t.LOCK.UPDATE });
   if (!user) throw new AppError('Foydalanuvchi topilmadi', 404);
   const old = publicUser(user);
   await user.update({ status: 'BLOCKED', phone: `del${user.id}`, password: '!', deletedAt: new Date() }, { transaction: t });

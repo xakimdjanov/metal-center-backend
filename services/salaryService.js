@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const { Op } = require('sequelize');
 const { User, Expense, ExpenseCategory, sequelize } = require('../models');
 const { AppError, today, dateRange } = require('../utils/helpers');
@@ -6,6 +7,9 @@ const audit = require('./auditService');
 
 const CATEGORY = 'Ishchilar maoshi';
 const PAID_ROLES = ['WORKER', 'ADMIN']; // oylik beriladigan rollar
+const isPaid = (u) => u.noLogin || PAID_ROLES.includes(u.role); // tizimga kirmaydigan ishchi qaysi rolda bo'lsa ham oylik oladi
+const ROLE_UZ = { ADMIN: 'Boshliq', WORKER: 'Ishchi', ACCOUNTANT: 'Buxgalter' };
+const positionOf = (u) => ROLE_UZ[u.role];
 const pad = (n) => String(n).padStart(2, '0');
 const monthOf = (d) => (d instanceof Date ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}` : String(d).slice(0, 7));
 const monthLabel = (m) => m.split('-').reverse().join('.');
@@ -19,14 +23,14 @@ const salaryFields = (user, value, month = monthOf(today())) => {
   const salary = value ? money(value) : null;
   return { salary, salaryHistory: [...(user?.salaryHistory || []).filter((h) => h.from < month), { from: month, amount: salary }] };
 };
-const employedIn = (u, month) => PAID_ROLES.includes(u.role) && monthOf(u.createdAt) <= month && (!u.deletedAt || monthOf(u.deletedAt) >= month);
+const employedIn = (u, month) => isPaid(u) && monthOf(u.createdAt) <= month && (!u.deletedAt || monthOf(u.deletedAt) >= month);
 
-const allUsers = () => User.unscoped().findAll({ attributes: ['id', 'firstName', 'role', 'salaryHistory', 'createdAt', 'deletedAt'], order: [['firstName', 'ASC'], ['id', 'ASC']] });
+const allUsers = () => User.unscoped().findAll({ attributes: ['id', 'firstName', 'role', 'contactPhone', 'noLogin', 'salary', 'salaryHistory', 'createdAt', 'deletedAt'], order: [['firstName', 'ASC'], ['id', 'ASC']] });
 const sum = (rows) => rows.reduce((s, r) => s.plus(r.amount), D(0));
 const line = (user, month, paid, monthPaid) => {
   const salary = salaryFor(user, month);
   const left = salary === null ? null : D(salary).minus(monthPaid);
-  return { workerId: user.id, name: user.firstName, month, salary, paid: money(paid), remaining: left && money(left.gt(0) ? left : 0) };
+  return { workerId: user.id, name: user.firstName, position: positionOf(user), month, salary, paid: money(paid), remaining: left && money(left.gt(0) ? left : 0) };
 };
 
 // Tanlangan oyda har bir ishchi qancha olgani
@@ -37,8 +41,8 @@ const workers = async ({ month = monthOf(today()) }) => {
   ]);
   return users.map((u) => ({ u, own: payments.filter((p) => p.workerId === u.id) }))
     // Hozirgi ishchilar har doim chiqadi: dasturga qo'shilishidan oldingi oy uchun ham oylik berish mumkin
-    .filter(({ u, own }) => own.length || employedIn(u, month) || (PAID_ROLES.includes(u.role) && !u.deletedAt))
-    .map(({ u, own }) => ({ ...line(u, month, sum(own), sum(own)), role: u.role, active: PAID_ROLES.includes(u.role) && !u.deletedAt }));
+    .filter(({ u, own }) => own.length || employedIn(u, month) || (isPaid(u) && !u.deletedAt))
+    .map(({ u, own }) => ({ ...line(u, month, sum(own), sum(own)), role: u.role, phone: u.contactPhone, noLogin: u.noLogin, currentSalary: u.salary, active: isPaid(u) && !u.deletedAt }));
 };
 
 // Davrda berilgan oyliklar (to'lov sanasi bo'yicha). Foydalanuvchi tanlansa: u olgan yoki u bergan
@@ -56,19 +60,19 @@ const history = async (id) => {
     where: { workerId: id }, include: [{ model: User, as: 'creator', attributes: ['id', 'firstName', 'role'] }],
     order: [['salaryMonth', 'DESC'], ['expenseDate', 'DESC'], ['id', 'DESC']],
   }) : [];
-  if (!user || (!PAID_ROLES.includes(user.role) && !payments.length)) throw new AppError('Ishchi topilmadi', 404);
+  if (!user || (!isPaid(user) && !payments.length)) throw new AppError('Ishchi topilmadi', 404);
   const active = payments.filter((p) => p.status === 'ACTIVE');
   const months = [...new Set(payments.map((p) => p.salaryMonth))].map((month) => {
     const paid = sum(active.filter((p) => p.salaryMonth === month));
     return { ...line(user, month, paid, paid), payments: payments.filter((p) => p.salaryMonth === month) };
   });
-  return { id: user.id, name: user.firstName, salary: user.salary, total: money(sum(active)), count: active.length, months };
+  return { id: user.id, name: user.firstName, position: positionOf(user), salary: user.salary, total: money(sum(active)), count: active.length, months };
 };
 
 // Hamma ishchilar bitta faylda: bitta oy yoki butun tarix
 const exportAll = async ({ month }) => {
   const [users, payments] = await Promise.all([
-    month ? workers({ month }) : allUsers().then((all) => all.map((u) => ({ workerId: u.id, name: u.firstName, active: PAID_ROLES.includes(u.role) && !u.deletedAt }))),
+    month ? workers({ month }) : allUsers().then((all) => all.map((u) => ({ workerId: u.id, name: u.firstName, active: isPaid(u) && !u.deletedAt }))),
     Expense.findAll({
       where: { workerId: { [Op.ne]: null }, ...(month ? { salaryMonth: month } : {}) }, include: [{ model: User, as: 'creator', attributes: ['id', 'firstName', 'role'] }],
       order: [['salaryMonth', 'DESC'], ['expenseDate', 'DESC'], ['id', 'DESC']],
@@ -85,7 +89,7 @@ const exportAll = async ({ month }) => {
   const names = Object.fromEntries(people.map((u) => [u.id, u.firstName]));
   return {
     month, total: money(sum(active)), rows,
-    people: people.map((u) => { const own = active.filter((p) => p.workerId === u.id); return { name: u.firstName, count: own.length, total: money(sum(own)) }; }),
+    people: people.map((u) => { const own = active.filter((p) => p.workerId === u.id); return { name: u.firstName, position: positionOf(u), count: own.length, total: money(sum(own)) }; }),
     payments: payments.map((p) => ({ ...p.toJSON(), name: names[p.workerId] })),
   };
 };
@@ -120,7 +124,7 @@ const report = async (q) => {
 
 // Oylik Expense jadvalida workerId bilan yoziladi: sof foydadan ayriladi, lekin xarajatlardan alohida ko'rsatiladi
 const pay = (req, data) => sequelize.transaction(async (t) => {
-  const worker = await User.findOne({ where: { id: data.workerId, role: PAID_ROLES, deletedAt: null }, transaction: t, lock: t.LOCK.UPDATE });
+  const worker = await User.findOne({ where: { id: data.workerId, [Op.or]: [{ role: PAID_ROLES }, { noLogin: true }], deletedAt: null }, transaction: t, lock: t.LOCK.UPDATE });
   if (!worker) throw new AppError('Ishchi topilmadi', 404);
   const amount = money(data.amount);
   if (D(amount).lte(0)) throw new AppError('Summa 0 dan katta bo\'lishi kerak');
@@ -140,4 +144,44 @@ const pay = (req, data) => sequelize.transaction(async (t) => {
   return expense;
 });
 
-module.exports = { workers, history, exportAll, report, paidTotal, pay, salaryFields, monthLabel };
+// ---- Oddiy ishchilar: login va parolsiz ----
+const forLog = (u) => ({ id: u.id, firstName: u.firstName, role: u.role, contactPhone: u.contactPhone, salary: u.salary });
+const findEmployee = async (id, t) => {
+  const user = await User.findOne({ where: { id, noLogin: true, deletedAt: null }, transaction: t, lock: t.LOCK.UPDATE });
+  if (!user) throw new AppError('Ishchi topilmadi', 404);
+  return user;
+};
+
+const createEmployee = (req, data) => sequelize.transaction(async (t) => {
+  // phone va password majburiy ustunlar: kirib bo'lmaydigan qiymat yoziladi, holati ham yopiq
+  const user = await User.create({
+    firstName: data.name, contactPhone: data.phone || null, noLogin: true, role: data.role || 'WORKER',
+    phone: `w-${crypto.randomBytes(8).toString('hex')}`, password: '!', status: 'BLOCKED', ...(data.salary && salaryFields(null, data.salary)),
+  }, { transaction: t });
+  await audit.log(req, { action: 'EMPLOYEE_CREATE', module: 'SALARIES', entityId: user.id, newData: forLog(user), description: `Ishchi qo'shildi: ${user.firstName}` }, t);
+  return forLog(user);
+});
+
+const updateEmployee = (req, id, data) => sequelize.transaction(async (t) => {
+  const user = await findEmployee(id, t);
+  const old = forLog(user);
+  const fields = {};
+  if (data.name !== undefined) fields.firstName = data.name;
+  if (data.role) fields.role = data.role;
+  if (data.phone !== undefined) fields.contactPhone = data.phone || null;
+  if (data.salary !== undefined && !D(data.salary).eq(D(user.salary))) Object.assign(fields, salaryFields(user, data.salary));
+  await user.update(fields, { transaction: t });
+  await audit.log(req, { action: 'EMPLOYEE_UPDATE', module: 'SALARIES', entityId: user.id, oldData: old, newData: forLog(user), description: `Ishchi ma'lumoti o'zgartirildi: ${user.firstName}` }, t);
+  return forLog(user);
+});
+
+const removeEmployee = (req, id) => sequelize.transaction(async (t) => {
+  const user = await findEmployee(id, t);
+  const old = forLog(user);
+  // Oylik olgan bo'lsa tarix uchun qoladi, xato qo'shilgan bo'lsa butunlay o'chadi
+  if (await Expense.count({ where: { workerId: user.id }, transaction: t })) await user.update({ deletedAt: new Date() }, { transaction: t });
+  else await user.destroy({ transaction: t });
+  await audit.log(req, { action: 'EMPLOYEE_DELETE', module: 'SALARIES', entityId: old.id, oldData: old, description: `Ishchi o'chirildi: ${old.firstName}` }, t);
+});
+
+module.exports = { createEmployee, updateEmployee, removeEmployee, workers, history, exportAll, report, paidTotal, pay, salaryFields, monthLabel };

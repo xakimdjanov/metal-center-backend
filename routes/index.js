@@ -124,6 +124,16 @@ router.post('/salaries', auth, authorize(...FINANCE), validate([
   positive('amount', 'Summa'), salaryRule, optDate('date'),
 ]), salaryC.pay);
 
+// Oddiy ishchilar (tizimga kirmaydi, faqat oylik oladi)
+const employeeRules = (name) => [
+  name.trim().notEmpty().withMessage('Ismni kiriting').isLength({ max: 60 }).withMessage('Ism 60 belgidan oshmasin'),
+  body('role').optional().isIn(ROLES).withMessage('Lavozim noto\'g\'ri'),
+  body('phone').optional({ values: 'falsy' }).trim().matches(/^\+?[\d\s()-]{7,20}$/).withMessage('Telefon raqam noto\'g\'ri'), salaryRule,
+];
+router.post('/employees', auth, authorize(...FINANCE), validate(employeeRules(body('name'))), salaryC.createEmployee);
+router.patch('/employees/:id', auth, authorize(...FINANCE), validate([idParam, ...employeeRules(body('name').optional())]), salaryC.updateEmployee);
+router.delete('/employees/:id', auth, authorize(ADMIN), validate([idParam]), salaryC.removeEmployee);
+
 // Dashboard, hisobot, eksport, audit
 router.get('/dashboard', auth, authorize(...ALL), validate(dateQuery), reportC.dashboard);
 router.get('/reports', auth, authorize(...FINANCE), validate(dateQuery), reportC.report);

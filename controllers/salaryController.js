@@ -25,3 +25,6 @@ exports.sendAll = asyncHandler(async (req, res) => {
   await tg.sendDocument(chatId, file, `Ishchilar_oyligi.${type === 'pdf' ? 'pdf' : 'xlsx'}`, 'Metal Center: ishchilar oyligi');
   res.json({ message: 'OK' });
 });
+exports.createEmployee = asyncHandler(async (req, res) => res.status(201).json(await salaryService.createEmployee(req, req.body)));
+exports.updateEmployee = asyncHandler(async (req, res) => res.json(await salaryService.updateEmployee(req, req.params.id, req.body)));
+exports.removeEmployee = asyncHandler(async (req, res) => { await salaryService.removeEmployee(req, req.params.id); res.json({ ok: true }); });
