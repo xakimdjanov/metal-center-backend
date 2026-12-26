@@ -2,6 +2,7 @@ const { fn, col, Op } = require('sequelize');
 const { Purchase, Sale, Expense, Metal, ExpenseCategory, AuditLog } = require('../models');
 const { dateRange, today } = require('../utils/helpers');
 const { D, money, kg } = require('../utils/money');
+const salaryService = require('./salaryService');
 const metalService = require('./metalService');
 
 const sumOf = async (Model, field, dateField, q, extra = {}) => {
@@ -16,16 +17,18 @@ const sumOf = async (Model, field, dateField, q, extra = {}) => {
   return row;
 };
 
-// Asosiy moliyaviy ko'rsatkichlar: Sof foyda = Tushum − Tannarx − Xarajat
+// Asosiy moliyaviy ko'rsatkichlar: Sof foyda = Tushum − Tannarx − Xarajat − Ishchilar oyligi
 const summary = async (q = {}) => {
-  const [p, s, e] = await Promise.all([
+  const [p, s, e, w] = await Promise.all([
     sumOf(Purchase, ['quantity', 'totalAmount'], 'purchaseDate', q),
     sumOf(Sale, ['quantity', 'totalAmount', 'costAmount', 'profit'], 'saleDate', q),
-    q.metalId ? { amount: 0, count: 0 } : sumOf(Expense, 'amount', 'expenseDate', q),
+    q.metalId ? { amount: 0, count: 0 } : sumOf(Expense, 'amount', 'expenseDate', q, { workerId: null }),
+    q.metalId ? { amount: 0, count: 0 } : salaryService.paidTotal(q),
   ]);
   const revenue = D(s.totalAmount);
   const cost = D(s.costAmount);
   const expenses = D(e.amount);
+  const salaries = D(w.amount);
   const gross = revenue.minus(cost);
   return {
     purchaseKg: kg(p.quantity),
@@ -38,8 +41,9 @@ const summary = async (q = {}) => {
     saleCount: Number(s.count),
     expenses: money(expenses),
     expenseCount: Number(e.count),
-    netProfit: money(gross.minus(expenses)),
-    operationCount: Number(p.count) + Number(s.count) + Number(e.count),
+    salaryAmount: money(salaries),
+    netProfit: money(gross.minus(expenses).minus(salaries)),
+    operationCount: Number(p.count) + Number(s.count) + Number(e.count) + Number(w.count),
   };
 };
 
@@ -66,23 +70,25 @@ const stockAt = async (to, metalId) => {
 };
 
 const dailySeries = async (q) => {
-  const group = async (Model, dateField, fields) => {
-    const where = { status: 'ACTIVE', ...dateRange(dateField, q.from, q.to) };
+  const group = async (Model, dateField, fields, extra = {}) => {
+    const where = { ...extra, status: 'ACTIVE', ...dateRange(dateField, q.from, q.to) };
     return Model.findAll({
       where, raw: true, group: [dateField],
       attributes: [[col(dateField), 'date'], ...fields.map((f) => [fn('SUM', col(f)), f])],
     });
   };
-  const [p, s, e] = await Promise.all([
+  const [p, s, e, w] = await Promise.all([
     group(Purchase, 'purchaseDate', ['totalAmount', 'quantity']),
     group(Sale, 'saleDate', ['totalAmount', 'costAmount', 'quantity']),
-    group(Expense, 'expenseDate', ['amount']),
+    group(Expense, 'expenseDate', ['amount'], { workerId: null }),
+    group(Expense, 'expenseDate', ['amount'], { workerId: { [Op.ne]: null } }),
   ]);
   const map = {};
-  const get = (d) => (map[d] ||= { date: d, purchase: D(0), sale: D(0), cost: D(0), expense: D(0), purchaseKg: D(0), saleKg: D(0) });
+  const get = (d) => (map[d] ||= { date: d, purchase: D(0), sale: D(0), cost: D(0), expense: D(0), salary: D(0), purchaseKg: D(0), saleKg: D(0) });
   p.forEach((r) => { const x = get(r.date); x.purchase = D(r.totalAmount); x.purchaseKg = D(r.quantity); });
   s.forEach((r) => { const x = get(r.date); x.sale = D(r.totalAmount); x.cost = D(r.costAmount); x.saleKg = D(r.quantity); });
   e.forEach((r) => { get(r.date).expense = D(r.amount); });
+  w.forEach((r) => { get(r.date).salary = D(r.amount); });
 
   // Bo'sh kunlarni to'ldirish (90 kungacha)
   if (q.from && q.to) {
@@ -93,9 +99,9 @@ const dailySeries = async (q) => {
   }
   return Object.values(map).sort((a, b) => a.date.localeCompare(b.date)).map((x) => ({
     date: x.date,
-    purchase: Number(money(x.purchase)), sale: Number(money(x.sale)), expense: Number(money(x.expense)),
+    purchase: Number(money(x.purchase)), sale: Number(money(x.sale)), expense: Number(money(x.expense)), salary: Number(money(x.salary)),
     purchaseKg: Number(kg(x.purchaseKg)), saleKg: Number(kg(x.saleKg)),
-    profit: Number(money(x.sale.minus(x.cost).minus(x.expense))),
+    profit: Number(money(x.sale.minus(x.cost).minus(x.expense).minus(x.salary))),
   }));
 };
 
@@ -113,7 +119,7 @@ const topMetals = async (q) => {
 
 const expensesByCategory = async (q) => {
   const rows = await Expense.findAll({
-    where: { status: 'ACTIVE', ...dateRange('expenseDate', q.from, q.to), ...(q.userId ? { createdBy: q.userId } : {}) },
+    where: { workerId: null, status: 'ACTIVE', ...dateRange('expenseDate', q.from, q.to), ...(q.userId ? { createdBy: q.userId } : {}) },
     include: [{ model: ExpenseCategory, as: 'category', attributes: [] }],
     attributes: [[col('category.name'), 'name'], [fn('SUM', col('Expense.amount')), 'amount']],
     group: ['category.id', 'category.name'], raw: true,
@@ -127,26 +133,26 @@ const dashboard = async (req, q) => {
   const [period, todayS, stock, series, top, recent] = await Promise.all([
     summary(q), summary({ from: t, to: t }), stockTotals(), dailySeries(q), topMetals(q),
     AuditLog.findAll({
-      where: { module: { [Op.in]: ['PURCHASES', 'SALES', 'EXPENSES'] }, ...(isWorker ? { userId: req.user.id } : {}) },
+      where: { module: { [Op.in]: ['PURCHASES', 'SALES', 'EXPENSES', 'SALARIES'] }, ...(isWorker ? { userId: req.user.id } : {}) },
       attributes: ['id', 'action', 'createdAt', 'userName', 'description', 'amount'], // oldData/newData ichida foyda bor
       order: [['createdAt', 'DESC']], limit: 10,
     }),
   ]);
   const data = { period, today: todayS, stock, series, topMetals: top, recent };
   if (isWorker) {
-    // Ishchi uchun foyda ko'rsatkichlari yashiriladi
-    for (const s of [data.period, data.today]) { delete s.netProfit; delete s.grossProfit; delete s.cost; }
-    data.series = series.map(({ profit, ...rest }) => rest);
+    // Ishchi uchun foyda va oylik ko'rsatkichlari yashiriladi
+    for (const s of [data.period, data.today]) { delete s.netProfit; delete s.grossProfit; delete s.cost; delete s.salaryAmount; }
+    data.series = series.map(({ profit, salary, ...rest }) => rest);
     delete data.stock.stockValue;
   }
   return data;
 };
 
 const report = async (q) => {
-  const [s, stockEnd, byMetal, byCategory] = await Promise.all([
-    summary(q), stockAt(q.to, q.metalId), topMetals(q), q.metalId ? [] : expensesByCategory(q),
+  const [s, stockEnd, byMetal, byCategory, salaries] = await Promise.all([
+    summary(q), stockAt(q.to, q.metalId), topMetals(q), q.metalId ? [] : expensesByCategory(q), salaryService.report(q),
   ]);
-  return { ...s, stockEnd, byMetal, byCategory };
+  return { ...s, stockEnd, byMetal, byCategory, salaries };
 };
 
 module.exports = { summary, dashboard, report, dailySeries, stockTotals };

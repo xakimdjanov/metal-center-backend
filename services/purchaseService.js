@@ -93,11 +93,67 @@ const create = (req, data) => sequelize.transaction(async (t) => {
   return purchase;
 });
 
+const activeSalesOf = (purchaseId) => ({
+  status: 'ACTIVE', [Op.or]: [{ purchaseId }, { allocations: { [Op.contains]: [{ purchaseId }] } }],
+});
+
+const update = (req, id, data) => sequelize.transaction(async (t) => {
+  // Qulflash tartibi sotuvni bekor qilish bilan bir xil: avval sotuvlar, keyin kirim
+  const lockSales = () => Sale.findAll({ where: activeSalesOf(Number(id)), order: [['id', 'ASC']], transaction: t, lock: t.LOCK.UPDATE });
+  await lockSales();
+  const purchase = await Purchase.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
+  if (!purchase) throw new AppError('Kirim topilmadi', 404);
+  if (purchase.status === 'CANCELLED') throw new AppError('Bekor qilingan kirimni tahrirlab bo\'lmaydi');
+  const old = purchase.toJSON();
+  const sold = D(old.quantity).minus(old.remainingQuantity);
+
+  const metalId = Number(data.metalId ?? old.metalId);
+  const quantity = kg(data.quantity ?? old.quantity);
+  const purchasePrice = money(data.purchasePrice ?? old.purchasePrice);
+  if (D(quantity).lte(0) || D(purchasePrice).lte(0)) throw new AppError('Og\'irlik va narx 0 dan katta bo\'lishi kerak');
+  if (D(quantity).lt(sold)) throw new AppError(`Bu partiyadan ${sold.toString()} kg sotilgan. Og'irlik bundan kam bo'lmaydi`);
+
+  const metal = await Metal.findByPk(metalId, { transaction: t, lock: t.LOCK.UPDATE });
+  if (metalId !== old.metalId) {
+    if (sold.gt(0)) throw new AppError('Bu partiyadan sotuv bor, metall turini o\'zgartirib bo\'lmaydi');
+    if (!metal || metal.deletedAt || metal.status !== 'ACTIVE') throw new AppError('Metall turi topilmadi yoki faol emas');
+  }
+  const remainingQuantity = kg(D(quantity).minus(sold));
+  // O'chirilgan metallning qoldig'i paydo bo'lsa, u ro'yxatga ham qaytadi
+  if (metal.deletedAt && D(remainingQuantity).gt(0)) await metal.update({ deletedAt: null }, { transaction: t });
+
+  await purchase.update({
+    metalId, quantity, remainingQuantity, purchasePrice, totalAmount: money(D(quantity).times(purchasePrice)),
+    purchaseDate: data.purchaseDate || old.purchaseDate,
+    ...(data.supplier !== undefined && { supplier: data.supplier || null }),
+    ...(data.note !== undefined && { note: data.note || null }),
+  }, { transaction: t });
+
+  // Narx tuzatilsa, shu partiyadan qilingan sotuvlarning tannarxi va foydasi ham qayta hisoblanadi
+  let recalculated = 0;
+  if (!D(purchasePrice).eq(old.purchasePrice)) {
+    for (const sale of await lockSales()) {
+      const parts = sale.allocations || [{ purchaseId: sale.purchaseId, quantity: sale.quantity }];
+      const rows = await Purchase.findAll({ where: { id: parts.map((a) => a.purchaseId) }, transaction: t });
+      const cost = parts.reduce((s, a) => s.plus(D(a.quantity).times(rows.find((p) => p.id === a.purchaseId).purchasePrice)), D(0));
+      const costAmount = money(cost);
+      await sale.update({ purchasePrice: money(cost.div(sale.quantity)), costAmount, profit: money(D(sale.totalAmount).minus(costAmount)) }, { transaction: t });
+      recalculated += 1;
+    }
+  }
+
+  await audit.log(req, {
+    action: 'PURCHASE_UPDATE', module: 'PURCHASES', entityId: purchase.id, oldData: old, newData: purchase.toJSON(), amount: purchase.totalAmount,
+    description: `Kirim tahrirlandi (${purchase.batchNumber})${recalculated ? `. ${recalculated} ta sotuv tannarxi qayta hisoblandi` : ''}`,
+  }, t);
+  return withComputed(purchase);
+});
+
 const cancel = (req, id, reason) => sequelize.transaction(async (t) => {
   const purchase = await Purchase.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
   if (!purchase) throw new AppError('Kirim topilmadi', 404);
   if (purchase.status === 'CANCELLED') throw new AppError('Kirim allaqachon bekor qilingan');
-  const activeSales = await Sale.count({ where: { status: 'ACTIVE', [Op.or]: [{ purchaseId: id }, { allocations: { [Op.contains]: [{ purchaseId: purchase.id }] } }] }, transaction: t });
+  const activeSales = await Sale.count({ where: activeSalesOf(purchase.id), transaction: t });
   if (activeSales > 0) throw new AppError(`Bu kirimdan ${activeSales} ta faol sotuv mavjud. Avval ularni bekor qiling`);
   const old = purchase.toJSON();
   await purchase.update({ status: 'CANCELLED', remainingQuantity: 0 }, { transaction: t });
@@ -109,4 +165,4 @@ const cancel = (req, id, reason) => sequelize.transaction(async (t) => {
   return purchase;
 });
 
-module.exports = { list, all, create, cancel, withComputed };
+module.exports = { list, all, create, update, cancel, withComputed };

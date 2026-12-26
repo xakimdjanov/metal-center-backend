@@ -12,7 +12,7 @@ exports.excel = asyncHandler(async (req, res) => exportService.excel(req, req.qu
 exports.send = asyncHandler(async (req, res) => {
   const chatId = tg.verifyInitData(req.body.initData);
   const { type, filters } = req.body;
-  const file = await exportService.toBuffer(type, req, filters || {});
+  const file = await exportService.toBuffer(type === 'pdf' ? exportService.pdf : exportService.excel, req, filters || {});
   await tg.sendDocument(chatId, file, `Metal_Center_Report.${type === 'pdf' ? 'pdf' : 'xlsx'}`, 'Metal Center: moliyaviy hisobot');
   res.json({ message: 'OK' });
 });

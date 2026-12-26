@@ -13,6 +13,8 @@ const User = sequelize.define('User', {
   role: STATUS(['ADMIN', 'WORKER', 'ACCOUNTANT'], 'WORKER'),
   status: STATUS(['ACTIVE', 'BLOCKED'], 'ACTIVE'),
   mustChangePassword: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }, // bir martalik parol berilgan
+  salary: { type: MONEY }, // belgilangan oylik (ixtiyoriy)
+  salaryHistory: { type: DataTypes.JSONB }, // [{ from: 'YYYY-MM', amount }], eskisi birinchi
   deletedAt: { type: DataTypes.DATE }, // o'chirilgan: yozuv tarix va hisobotlar uchun qoladi
 }, {
   defaultScope: { attributes: { exclude: ['password', 'lastName', 'deletedAt'] } },
@@ -70,6 +72,8 @@ const Expense = sequelize.define('Expense', {
   amount: { type: MONEY, allowNull: false },
   description: { type: DataTypes.TEXT },
   expenseDate: { type: DataTypes.DATEONLY, allowNull: false },
+  workerId: { type: DataTypes.INTEGER }, // oylik bo'lsa: qaysi ishchiga
+  salaryMonth: { type: DataTypes.STRING(7) }, // va qaysi oy uchun (YYYY-MM)
   status: STATUS(['ACTIVE', 'CANCELLED'], 'ACTIVE'),
   createdBy: { type: DataTypes.INTEGER, allowNull: false },
 });
@@ -126,9 +130,10 @@ OperationCancellation.belongsTo(User, { foreignKey: 'cancelledBy', as: 'cancelle
 
 // sync() mavjud jadvalga ustun qo'shmaydi: yangi ustunlar shu yerda qo'shiladi
 sequelize.addHook('afterBulkSync', async () => {
-  await sequelize.query('ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "mustChangePassword" BOOLEAN NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMPTZ');
+  await sequelize.query('ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "mustChangePassword" BOOLEAN NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS "salary" DECIMAL(18,2), ADD COLUMN IF NOT EXISTS "salaryHistory" JSONB');
   await sequelize.query('ALTER TABLE "Metals" ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMPTZ');
   await sequelize.query('ALTER TABLE "Sales" ADD COLUMN IF NOT EXISTS "allocations" JSONB, ALTER COLUMN "purchaseId" DROP NOT NULL');
+  await sequelize.query('ALTER TABLE "Expenses" ADD COLUMN IF NOT EXISTS "workerId" INTEGER, ADD COLUMN IF NOT EXISTS "salaryMonth" VARCHAR(7)');
 });
 
 module.exports = { sequelize, User, Metal, Purchase, Sale, ExpenseCategory, Expense, AuditLog, OperationCancellation, TelegramSession };

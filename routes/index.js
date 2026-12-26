@@ -7,6 +7,7 @@ const metalC = require('../controllers/metalController');
 const purchaseC = require('../controllers/purchaseController');
 const saleC = require('../controllers/saleController');
 const expenseC = require('../controllers/expenseController');
+const salaryC = require('../controllers/salaryController');
 const reportC = require('../controllers/reportController');
 
 const ADMIN = 'ADMIN'; const WORKER = 'WORKER'; const ACC = 'ACCOUNTANT';
@@ -21,6 +22,8 @@ const reason = body('reason').trim().isLength({ min: 3 }).withMessage('Bekor qil
 const dateQuery = [query('from').optional({ values: 'falsy' }).isISO8601(), query('to').optional({ values: 'falsy' }).isISO8601()];
 const ROLES = ['ADMIN', 'WORKER', 'ACCOUNTANT'];
 const phoneRule = (opt) => (opt ? body('phone').optional() : body('phone')).matches(/^\+?\d[\d\s()-]{8,18}$/).withMessage('Telefon raqam noto\'g\'ri');
+
+const salaryRule = body('salary').optional({ values: 'falsy' }).isFloat({ gt: 0, lt: 1e16 }).withMessage('Oylik noto\'g\'ri');
 
 // Auth
 router.post('/auth/login', validate([
@@ -42,12 +45,12 @@ router.post('/users', auth, authorize(ADMIN), validate([
   body('firstName').trim().notEmpty().withMessage('Ismni kiriting').isLength({ max: 60 }).withMessage('Ism 60 belgidan oshmasin'),
   phoneRule(false),
   body('password').isLength({ min: 6 }).withMessage('Parol kamida 6 belgi'),
-  body('role').isIn(ROLES).withMessage('Rol noto\'g\'ri'),
+  body('role').isIn(ROLES).withMessage('Rol noto\'g\'ri'), salaryRule,
   body('status').optional().isIn(['ACTIVE', 'BLOCKED']),
 ]), userC.create);
 router.delete('/users/:id', auth, authorize(ADMIN), validate([idParam]), userC.remove);
 router.patch('/users/:id', auth, authorize(ADMIN), validate([
-  idParam, phoneRule(true),
+  idParam, phoneRule(true), salaryRule,
   body('firstName').optional().trim().notEmpty().withMessage('Ismni kiriting').isLength({ max: 60 }).withMessage('Ism 60 belgidan oshmasin'),
   body('password').optional({ values: 'falsy' }).isLength({ min: 6 }).withMessage('Parol kamida 6 belgi'),
   body('role').optional().isIn(ROLES), body('status').optional().isIn(['ACTIVE', 'BLOCKED']),
@@ -76,6 +79,11 @@ router.post('/purchases', auth, authorize(...OPERATORS), validate([
   body('metalId').isInt({ min: 1 }).withMessage('Metall turini tanlang'),
   positive('quantity', 'Og\'irlik'), positive('purchasePrice', 'Narx'), optDate('purchaseDate'),
 ]), purchaseC.create);
+router.patch('/purchases/:id', auth, authorize(ADMIN), validate([idParam,
+  body('metalId').optional().isInt({ min: 1 }).withMessage('Metall turini tanlang'),
+  body('quantity').optional().isFloat({ gt: 0 }).withMessage('Og\'irlik 0 dan katta bo\'lishi kerak'),
+  body('purchasePrice').optional().isFloat({ gt: 0 }).withMessage('Narx 0 dan katta bo\'lishi kerak'), optDate('purchaseDate'),
+]), purchaseC.update);
 router.post('/purchases/:id/cancel', auth, authorize(ADMIN), validate([idParam, reason]), purchaseC.cancel);
 
 // Sales
@@ -99,6 +107,22 @@ router.post('/expenses', auth, authorize(...OPERATORS), validate([
   positive('amount', 'Summa'), optDate('expenseDate'),
 ]), expenseC.create);
 router.post('/expenses/:id/cancel', auth, authorize(ADMIN), validate([idParam, reason]), expenseC.cancel);
+
+// Ishchilar oyligi (boshliq va buxgalter). Bekor qilish: /expenses/:id/cancel
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const monthQuery = query('month').optional({ values: 'falsy' }).matches(MONTH).withMessage('Oy noto\'g\'ri');
+router.get('/salaries/workers', auth, authorize(...FINANCE), validate([monthQuery]), salaryC.workers);
+router.get('/salaries/pdf', auth, authorize(...FINANCE), validate([monthQuery]), salaryC.allPdf);
+router.get('/salaries/excel', auth, authorize(...FINANCE), validate([monthQuery]), salaryC.allExcel);
+router.post('/salaries/send', auth, authorize(...FINANCE), validate([body('type').isIn(['pdf', 'excel']), body('month').optional({ values: 'falsy' }).matches(MONTH)]), salaryC.sendAll);
+router.get('/salaries/workers/:id', auth, authorize(...FINANCE), validate([idParam]), salaryC.history);
+router.get('/salaries/workers/:id/pdf', auth, authorize(...FINANCE), validate([idParam]), salaryC.pdf);
+router.get('/salaries/workers/:id/excel', auth, authorize(...FINANCE), validate([idParam]), salaryC.excel);
+router.post('/salaries/workers/:id/send', auth, authorize(...FINANCE), validate([idParam, body('type').isIn(['pdf', 'excel'])]), salaryC.send);
+router.post('/salaries', auth, authorize(...FINANCE), validate([
+  body('workerId').isInt({ min: 1 }).withMessage('Ishchini tanlang'), body('month').matches(MONTH).withMessage('Oy noto\'g\'ri'),
+  positive('amount', 'Summa'), salaryRule, optDate('date'),
+]), salaryC.pay);
 
 // Dashboard, hisobot, eksport, audit
 router.get('/dashboard', auth, authorize(...ALL), validate(dateQuery), reportC.dashboard);

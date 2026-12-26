@@ -6,6 +6,7 @@ const { AppError, paginate, paged } = require('../utils/helpers');
 const { money, kg } = require('../utils/money');
 const audit = require('./auditService');
 const tg = require('./telegramService');
+const { salaryFields } = require('./salaryService');
 
 const REOPEN_MS = 30 * 60 * 1000;
 // 901234567, 998901234567 va +998 90 123-45-67 bir xil raqam
@@ -14,7 +15,7 @@ const normalizePhone = (p) => {
   if (!d) return '';
   return `+${d.length === 9 ? '998' : ''}${d}`;
 };
-const publicUser = (u) => { const o = u.toJSON(); delete o.password; delete o.lastName; delete o.deletedAt; return o; };
+const publicUser = (u) => { const o = u.toJSON(); delete o.password; delete o.lastName; delete o.deletedAt; delete o.salaryHistory; return o; };
 const issue = (user) => ({
   token: jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '12h' }),
   user: publicUser(user),
@@ -95,25 +96,26 @@ const list = async (q) => {
 const detail = async (id) => {
   const user = await User.findOne({ where: { id, deletedAt: null } });
   if (!user) throw new AppError('Foydalanuvchi topilmadi', 404);
-  const totals = async (Model, sums) => {
+  const totals = async (Model, sums, extra = {}) => {
     const r = await Model.findOne({
-      where: { createdBy: id, status: 'ACTIVE' }, raw: true,
+      where: { createdBy: id, status: 'ACTIVE', ...extra }, raw: true,
       attributes: [[fn('COUNT', col('id')), 'count'], ...sums.map((f) => [fn('COALESCE', fn('SUM', col(f)), 0), f])],
     });
     return { count: Number(r.count), amount: money(r.totalAmount ?? r.amount), ...(r.quantity !== undefined ? { kg: kg(r.quantity) } : {}) };
   };
-  const [logins, last, purchases, sales, expenses, cancellations, telegram] = await Promise.all([
+  const [logins, last, purchases, sales, expenses, cancellations, telegram, salaryPaid] = await Promise.all([
     lastLogins([user.id]),
     AuditLog.findOne({ where: { userId: id }, order: [['createdAt', 'DESC']], attributes: ['createdAt'] }),
-    totals(Purchase, ['totalAmount', 'quantity']), totals(Sale, ['totalAmount', 'quantity']), totals(Expense, ['amount']),
+    totals(Purchase, ['totalAmount', 'quantity']), totals(Sale, ['totalAmount', 'quantity']), totals(Expense, ['amount'], { workerId: null }),
     OperationCancellation.count({ where: { cancelledBy: id } }),
     TelegramSession.count({ where: { userId: id } }),
+    Expense.sum('amount', { where: { workerId: id, status: 'ACTIVE' } }),
   ]);
   return {
     ...publicUser(user),
     stats: {
       lastLoginAt: logins[user.id]?.at || null, loginCount: Number(logins[user.id]?.count || 0),
-      lastActivityAt: last?.createdAt || null, purchases, sales, expenses, cancellations, telegram: telegram > 0,
+      lastActivityAt: last?.createdAt || null, purchases, sales, expenses, cancellations, telegram: telegram > 0, salaryPaid: money(salaryPaid),
     },
   };
 };
@@ -122,6 +124,7 @@ const create = (req, data) => sequelize.transaction(async (t) => {
   const user = await User.create({
     firstName: data.firstName, phone: normalizePhone(data.phone),
     password: await bcrypt.hash(data.password, 10), role: data.role, status: data.status || 'ACTIVE', mustChangePassword: true,
+    ...(data.salary && data.role !== 'ACCOUNTANT' && salaryFields(null, data.salary)),
   }, { transaction: t });
   const out = publicUser(user);
   await audit.log(req, { action: 'USER_CREATE', module: 'USERS', entityId: user.id, newData: out, description: `Foydalanuvchi yaratildi: ${user.firstName} (${user.role})` }, t);
@@ -137,6 +140,7 @@ const update = (req, id, data) => sequelize.transaction(async (t) => {
   const old = publicUser(user);
   const fields = {};
   for (const f of ['firstName', 'role', 'status']) if (data[f] !== undefined) fields[f] = data[f];
+  if (data.salary !== undefined && Number(data.salary || 0) !== Number(user.salary || 0)) Object.assign(fields, salaryFields(user, data.salary));
   if (data.phone) fields.phone = normalizePhone(data.phone);
   if (data.password) {
     fields.password = await bcrypt.hash(data.password, 10);

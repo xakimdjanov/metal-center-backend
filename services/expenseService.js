@@ -10,7 +10,7 @@ const includes = [
 ];
 
 const buildWhere = (req, q) => {
-  const where = { ...dateRange('expenseDate', q.from, q.to) };
+  const where = { workerId: null, ...dateRange('expenseDate', q.from, q.to) }; // oyliklar alohida: salaryService
   if (q.categoryId) where.categoryId = q.categoryId;
   if (q.status) where.status = q.status;
   if (q.userId) where.createdBy = q.userId;
@@ -53,8 +53,8 @@ const cancel = (req, id, reason) => sequelize.transaction(async (t) => {
   await expense.update({ status: 'CANCELLED' }, { transaction: t });
   await OperationCancellation.create({ operationType: 'EXPENSE', operationId: id, reason, cancelledBy: req.user.id }, { transaction: t });
   await audit.log(req, {
-    action: 'OPERATION_CANCEL', module: 'EXPENSES', entityId: id, oldData: old, newData: expense.toJSON(), amount: old.amount,
-    description: `Xarajat bekor qilindi (#${id}). Sabab: ${reason}`,
+    action: 'OPERATION_CANCEL', module: old.workerId ? 'SALARIES' : 'EXPENSES', entityId: id, oldData: old, newData: expense.toJSON(), amount: old.amount,
+    description: `${old.workerId ? `Oylik bekor qilindi (${old.description})` : `Xarajat bekor qilindi (#${id})`}. Sabab: ${reason}`,
   }, t);
   return expense;
 });
