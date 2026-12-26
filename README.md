@@ -92,6 +92,8 @@ Barcha manzillar `/api` bilan boshlanadi. Kirishdan tashqari hammasiga `Authoriz
 | `/users`, `/users/:id` | GET, POST, PATCH, DELETE | boshliq |
 | `/metals`, `/metals/:id` | GET; POST, PATCH, DELETE | hamma; boshliq |
 | `/purchases`, `/sales`, `/expenses` | GET; POST | hamma; boshliq va ishchi |
+| `/purchases/:id/split` (saralash) | POST | boshliq |
+| `/purchases/sorting` (narxiga qarab avtomatik saralash taklifi) | GET, POST | boshliq |
 | `/purchases/:id` | PATCH | boshliq |
 | `/employees`, `/employees/:id` | POST; PATCH, DELETE (boshliq) | boshliq va buxgalter |
 | `/salaries/pdf`, `/salaries/excel` | GET | boshliq va buxgalter |

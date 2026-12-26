@@ -37,7 +37,7 @@ const list = async (q = {}) => {
   });
 };
 
-const create = (req, data) => sequelize.transaction(async (t) => {
+const createIn = async (t, req, data) => {
   const name = data.name.trim();
   const fields = { name, category: data.category, unit: 'kg', salePrice: data.salePrice || null, status: data.status || 'ACTIVE', createdBy: req.user.id };
   // Avval o'chirilgan metall shu nom bilan qayta qo'shilsa, eski yozuv (tarixi bilan) tiklanadi
@@ -45,7 +45,8 @@ const create = (req, data) => sequelize.transaction(async (t) => {
   const metal = deleted ? await deleted.update({ ...fields, deletedAt: null }, { transaction: t }) : await Metal.create(fields, { transaction: t });
   await audit.log(req, { action: 'METAL_CREATE', module: 'METALS', entityId: metal.id, newData: metal.toJSON(), description: `Metall turi yaratildi: ${metal.name}` }, t);
   return metal;
-});
+};
+const create = (req, data) => sequelize.transaction((t) => createIn(t, req, data));
 
 const update = (req, id, data) => sequelize.transaction(async (t) => {
   const metal = await Metal.findByPk(id, { transaction: t });
@@ -72,4 +73,4 @@ const remove = (req, id) => sequelize.transaction(async (t) => {
   await audit.log(req, { action: 'METAL_DELETE', module: 'METALS', entityId: metal.id, oldData: old, description: `Metall turi o'chirildi: ${metal.name}` }, t);
 });
 
-module.exports = { list, create, update, remove, stockByMetal, fn, col };
+module.exports = { list, create, createIn, update, remove, stockByMetal, fn, col };

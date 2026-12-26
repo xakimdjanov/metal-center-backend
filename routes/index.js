@@ -84,6 +84,19 @@ router.patch('/purchases/:id', auth, authorize(ADMIN), validate([idParam,
   body('quantity').optional().isFloat({ gt: 0 }).withMessage('Og\'irlik 0 dan katta bo\'lishi kerak'),
   body('purchasePrice').optional().isFloat({ gt: 0 }).withMessage('Narx 0 dan katta bo\'lishi kerak'), optDate('purchaseDate'),
 ]), purchaseC.update);
+router.get('/purchases/sorting', auth, authorize(ADMIN), purchaseC.suggestions);
+router.post('/purchases/sorting', auth, authorize(ADMIN), validate([
+  body('groups').isArray({ min: 1, max: 50 }).withMessage('Guruhlarni tanlang'),
+  body('groups.*.purchaseIds').isArray({ min: 1, max: 500 }).withMessage('Partiyalarni tanlang'),
+  body('groups.*.purchaseIds.*').isInt({ min: 1 }),
+  body('groups').custom((groups) => Array.isArray(groups) && groups.every((g) => Number(g?.metalId) > 0 || (typeof g?.newName === 'string' && g.newName.trim() && g.newName.length <= 80))).withMessage('Metall turini tanlang'),
+]), purchaseC.applySuggestions);
+router.post('/purchases/:id/split', auth, authorize(ADMIN), validate([idParam,
+  body('parts').isArray({ min: 1, max: 10 }).withMessage('Turlarni kiriting'),
+  body('parts.*.metalId').isInt({ min: 1 }).withMessage('Metall turini tanlang'),
+  body('parts.*.quantity').isFloat({ gt: 0 }).withMessage('Og\'irlik 0 dan katta bo\'lishi kerak'),
+  body('parts').custom((parts) => parts.slice(0, -1).every((p) => Number(p?.purchasePrice) > 0)).withMessage('Narx 0 dan katta bo\'lishi kerak'),
+]), purchaseC.split);
 router.post('/purchases/:id/cancel', auth, authorize(ADMIN), validate([idParam, reason]), purchaseC.cancel);
 
 // Sales
